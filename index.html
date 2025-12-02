@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Supply Chain (Manufacturer & Customer)</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f5f5f5;
+      margin: 0;
+      padding: 0;
+    }
+    header {
+      background: #20232a;
+      color: #61dafb;
+      padding: 16px;
+      text-align: center;
+    }
+    main {
+      max-width: 900px;
+      margin: 24px auto;
+      background: #fff;
+      padding: 20px;
+      border-radius: 8px;
+      box-shadow: 0 0 8px rgba(0,0,0,0.1);
+    }
+    button {
+      background: #007bff;
+      color: #fff;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 4px;
+      cursor: pointer;
+      margin-top: 6px;
+      margin-right: 4px;
+    }
+    button:hover {
+      background: #0056b3;
+    }
+    input {
+      width: 100%;
+      padding: 6px;
+      margin: 4px 0 10px 0;
+      border-radius: 4px;
+      border: 1px solid #ccc;
+      box-sizing: border-box;
+    }
+    .section {
+      border-bottom: 1px solid #ddd;
+      padding-bottom: 16px;
+      margin-bottom: 16px;
+    }
+    .section:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+    }
+    h2 {
+      margin-top: 0;
+    }
+    #log {
+      background: #111;
+      color: #0f0;
+      font-family: monospace;
+      padding: 10px;
+      height: 150px;
+      overflow-y: auto;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Supply Chain DApp (Manufacturer & Customer)</h1>
+  </header>
+
+  <main>
+    <div class="section">
+      <button id="connectBtn">Connect MetaMask</button>
+      <button id="switchBtn">Switch Account</button>
+      <p id="account">Not connected</p>
+      <p>MetaMask must be on the same network where this contract is deployed (e.g., Sepolia testnet).</p>
+    </div>
+
+    <div class="section">
+      <h2>1. Manufacturer: Create Good</h2>
+      <label>Description</label>
+      <input id="goodDesc" placeholder="e.g., Milk Batch #1">
+      <button id="createGoodBtn">Create Good</button>
+    </div>
+
+    <div class="section">
+      <h2>2. Manufacturer: Transfer to Customer</h2>
+      <label>Good ID</label>
+      <input id="transferGoodId" placeholder="1">
+      <label>Customer Address</label>
+      <input id="customerAddr" placeholder="0x...">
+      <button id="transferBtn">Transfer to Customer</button>
+    </div>
+
+    <div class="section">
+      <h2>3. Customer: Rate Manufacturer</h2>
+      <label>Delivered Good ID</label>
+      <input id="rateGoodId" placeholder="1">
+      <label>Score (1–5)</label>
+      <input id="rateScore" placeholder="5">
+      <button id="rateBtn">Submit Rating</button>
+    </div>
+
+    <div class="section">
+      <h2>4. View Good Details</h2>
+      <label>Good ID</label>
+      <input id="viewGoodId" placeholder="1">
+      <button id="viewGoodBtn">View Good</button>
+      <p id="goodInfo"></p>
+    </div>
+
+    <div class="section">
+      <h2>5. View Manufacturer Rating</h2>
+      <button id="viewRatingBtn">View Rating of Manufacturer</button>
+      <p id="ratingInfo"></p>
+    </div>
+
+    <div class="section">
+      <h2>Log</h2>
+      <div id="log"></div>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+  <script>
+    // --------- CONFIG ----------
+    const contractAddress = "0xef670C2BB69334f7cab52a1857142A7F83c9D001";  // deployed contract
+    const manufacturerAddress = "PASTE_MANUFACTURER_ADDRESS_HERE";         // manufacturer wallet
+    // ----------------------------
+
+    const contractAbi = [
+      "function assignCustomer(address customer) external",
+      "function createGood(string description) external",
+      "function transferToCustomer(uint256 id, address customer) external",
+      "function rateManufacturer(uint256 id, uint8 score) external",
+      "function getAverageRating(address manufacturer) external view returns (uint256)",
+      "function getGood(uint256 id) external view returns (string,address,address,uint8)"
+    ];
+
+    let provider;
+    let signer;
+    let contract;
+
+    function log(msg) {
+      const box = document.getElementById("log");
+      box.textContent += msg + "\n";
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function setupProviderAndContract() {
+      provider = new ethers.providers.Web3Provider(window.ethereum, "any");
+      signer = provider.getSigner();
+      const addr = await signer.getAddress();
+      const chainIdHex = await window.ethereum.request({ method: "eth_chainId" });
+
+      document.getElementById("account").innerText =
+        "Connected: " + addr + " | chainId: " + chainIdHex;
+      log("Active account: " + addr);
+
+      contract = new ethers.Contract(contractAddress, contractAbi, signer);
+      log("Contract ready at " + contractAddress);
+    }
+
+    async function connectWallet() {
+      try {
+        if (!window.ethereum) {
+          alert("MetaMask not found. Please install it first.");
+          return;
+        }
+        await window.ethereum.request({ method: "eth_requestAccounts" });
+        await setupProviderAndContract();
+
+        // Auto-update when account changes in MetaMask
+        window.ethereum.on("accountsChanged", async () => {
+          log("MetaMask accountsChanged event.");
+          await setupProviderAndContract();
+        });
+      } catch (err) {
+        console.error(err);
+        alert("Error connecting wallet: " + (err.message || err));
+      }
+    }
+
+    // After switching account in MetaMask, press this button to refresh
+    async function switchAccount() {
+      try {
+        if (!window.ethereum) {
+          alert("MetaMask not found.");
+          return;
+        }
+        const accounts = await window.ethereum.request({ method: "eth_accounts" });
+        if (!accounts || accounts.length === 0) {
+          alert("No accounts found. Unlock MetaMask first.");
+          return;
+        }
+        log("Switch requested. MetaMask active account: " + accounts[0]);
+        await setupProviderAndContract();
+        alert("Switched to MetaMask active account shown above.");
+      } catch (err) {
+        console.error(err);
+        alert("Error switching account: " + (err.message || err));
+      }
+    }
+
+    async function createGood() {
+      try {
+        if (!contract) return alert("Connect wallet first.");
+        const desc = document.getElementById("goodDesc").value.trim();
+        if (!desc) return alert("Enter description.");
+
+        log("Creating good: " + desc);
+        const tx = await contract.createGood(desc);
+        log("Tx sent: " + tx.hash);
+        await tx.wait();
+        log("Good created successfully.");
+        alert("Good created! First ID is 1, then 2, etc.");
+      } catch (err) {
+        console.error(err);
+        const msg = err.data && err.data.message ? err.data.message : err.message || String(err);
+        alert("Error in createGood: " + msg);
+      }
+    }
+
+    async function transferToCustomer() {
+      try {
+        if (!contract) return alert("Connect wallet first.");
+        const id = document.getElementById("transferGoodId").value.trim();
+        const customer = document.getElementById("customerAddr").value.trim();
+        if (!id || !customer) return alert("Enter good ID and customer address.");
+
+        log("Transferring good " + id + " to " + customer);
+        const tx = await contract.transferToCustomer(id, customer);
+        log("Tx sent: " + tx.hash);
+        await tx.wait();
+        log("Transferred successfully.");
+        alert("Transferred to customer.");
+      } catch (err) {
+        console.error(err);
+        const msg = err.data && err.data.message ? err.data.message : err.message || String(err);
+        alert("Error in transferToCustomer: " + msg);
+      }
+    }
+
+    async function rateManufacturer() {
+      try {
+        if (!contract) return alert("Connect wallet first.");
+        const id = document.getElementById("rateGoodId").value.trim();
+        const score = parseInt(document.getElementById("rateScore").value.trim());
+        if (!id || isNaN(score)) return alert("Enter good ID and score.");
+        if (score < 1 || score > 5) return alert("Score must be 1–5.");
+
+        log("Rating manufacturer for good " + id + " with score " + score);
+        const tx = await contract.rateManufacturer(id, score);
+        log("Tx sent: " + tx.hash);
+        await tx.wait();
+        log("Rating submitted.");
+        alert("Rating submitted!");
+      } catch (err) {
+        console.error(err);
+        const msg = err.data && err.data.message ? err.data.message : err.message || String(err);
+        alert("Error in rateManufacturer: " + msg);
+      }
+    }
+
+    async function viewGood() {
+      try {
+        if (!contract) return alert("Connect wallet first.");
+        const id = document.getElementById("viewGoodId").value.trim();
+        if (!id) return alert("Enter good ID.");
+
+        const result = await contract.getGood(id);
+        const description = result[0];
+        const manufacturer = result[1];
+        const owner = result[2];
+        const statusNum = result[3];
+
+        const statusText = statusNum === 0 ? "Created" : "Delivered";
+        const text = "ID " + id + ": " + description +
+          " | Manufacturer: " + manufacturer +
+          " | Owner: " + owner +
+          " | Status: " + statusText;
+
+        document.getElementById("goodInfo").innerText = text;
+        log("Viewed good " + id + ": " + text);
+      } catch (err) {
+        console.error(err);
+        alert("Error in viewGood: " + (err.message || err));
+      }
+    }
+
+    async function viewRating() {
+      try {
+        if (!contract) return alert("Connect wallet first.");
+        const avgTimes100 = await contract.getAverageRating(manufacturerAddress);
+        const rating = Number(avgTimes100) / 100.0;
+        const text = "Manufacturer " + manufacturerAddress + " average rating: " + rating.toString();
+        document.getElementById("ratingInfo").innerText = text;
+        log(text);
+      } catch (err) {
+        console.error(err);
+        alert("Error in viewRating: " + (err.message || err));
+      }
+    }
+
+    document.getElementById("connectBtn").onclick = connectWallet;
+    document.getElementById("switchBtn").onclick = switchAccount;
+    document.getElementById("createGoodBtn").onclick = createGood;
+    document.getElementById("transferBtn").onclick = transferToCustomer;
+    document.getElementById("rateBtn").onclick = rateManufacturer;
+    document.getElementById("viewGoodBtn").onclick = viewGood;
+    document.getElementById("viewRatingBtn").onclick = viewRating;
+  </script>
+</body>
+</html>
